@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reed–Solomon 糾錯碼實驗室 Reed–Solomon Lab</title>
+<style>
+:root{--bg:#0a0f1e;--card:#121a33;--card2:#0e1530;--ink:#e8ecf8;--mut:#9aa7c7;--acc:#ffb454;--acc2:#4dd0c4;--bad:#ff6b7a;--good:#5ee08a;--line:#26325e}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1000px 500px at 80% -10%,#1c2a5e 0,var(--bg) 55%);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC","PingFang TC",sans-serif;line-height:1.55}
+.wrap{max-width:1060px;margin:0 auto;padding:18px 14px 40px}
+header h1{font-size:clamp(1.5rem,4.5vw,2.3rem);margin:.2em 0 .1em}
+header h1 .en{color:var(--acc)}
+.sub{color:var(--mut);max-width:72ch}
+.card{background:linear-gradient(180deg,var(--card),var(--card2));border:1px solid var(--line);border-radius:14px;padding:16px;margin:14px 0;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.card h2{margin:.1em 0 .5em;font-size:1.15rem}
+.card h2 .tag{font-size:.72rem;color:#0a0f1e;background:var(--acc2);border-radius:99px;padding:2px 9px;vertical-align:middle;margin-left:6px;font-weight:700}
+label{display:block;font-size:.88rem;color:var(--mut);margin:.6em 0 .25em}
+input[type=text],input[type=number],select,textarea{width:100%;background:#0a1128;color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:10px;font-size:1rem}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.row>*{flex:1 1 160px}
+button{background:var(--acc);color:#1a1206;border:0;border-radius:9px;padding:10px 14px;font-size:.95rem;font-weight:700;cursor:pointer}
+button.alt{background:#1d2a55;color:var(--ink);border:1px solid var(--line)}
+button.on{background:var(--acc2);color:#04201d}
+button:active{transform:translateY(1px)}
+.grid{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.byte{width:52px;text-align:center;background:#0a1128;border:1px solid var(--line);border-radius:9px;padding:5px 2px;cursor:pointer;font-family:ui-monospace,Menlo,Consolas,monospace}
+.byte .hx{font-size:1.02rem;font-weight:700}
+.byte .ix{font-size:.66rem;color:var(--mut)}
+.byte.parity{border-color:#5a4a1f;background:#171208}
+.byte.err{border-color:var(--bad);background:#2a0f18;color:#ffb9c1}
+.byte.era{border-color:#c792ff;background:#1d1033;color:#e2c8ff}
+.byte.fixed{border-color:var(--good);background:#0c2416}
+.legend{font-size:.82rem;color:var(--mut)}
+.legend b{padding:0 4px}
+.meter{height:16px;background:#0a1128;border:1px solid var(--line);border-radius:99px;overflow:hidden;display:flex}
+.meter .e{background:var(--bad)} .meter .s{background:#c792ff} .meter .free{background:#23402f}
+table{border-collapse:collapse;width:100%;font-size:.88rem}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;font-family:ui-monospace,Menlo,Consolas,monospace}
+th{color:var(--mut);font-family:inherit}
+.scroll{overflow-x:auto}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;word-break:break-all}
+.big{font-size:1.25rem;font-weight:800}
+.good{color:var(--good)} .bad{color:var(--bad)} .mut{color:var(--mut)} .acc{color:var(--acc)}
+.pill{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:2px 10px;margin:2px 4px 2px 0;font-size:.85rem;background:#0a1128}
+canvas{width:100%;height:150px;display:block;background:#0a1128;border:1px solid var(--line);border-radius:10px}
+footer{color:var(--mut);font-size:.83rem;border-top:1px solid var(--line);padding-top:14px;margin-top:22px}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.kv div{background:#0a1128;border:1px solid var(--line);border-radius:10px;padding:10px}
+.kv .v{font-size:1.2rem;font-weight:800}
+.kv .k{font-size:.78rem;color:var(--mut)}
+details summary{cursor:pointer;color:var(--acc2);font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>Reed–Solomon 糾錯碼實驗室 <span class="en">Reed–Solomon Lab</span></h1>
+<p class="sub">在有限體 GF(256) 上全程手刻：系統化編碼 → 加入<strong>錯誤</strong>（位置未知）與<strong>抹除</strong>（位置已知）→ 症候群（syndrome）→ Forney 症候群消去抹除 → Berlekamp–Massey 求錯誤定位多項式 → Chien 搜尋定位 → Forney 公式求錯誤量值。只要 2e + s ≤ n<sub>sym</sub> 就能完全修復；QR Code、CD、RAID 6、深空通訊用的都是這一套。</p>
+</header>
+
+<section class="card">
+<h2>1 · 編碼 <span class="tag">GF(256)，本原多項式 x⁸+x⁴+x³+x²+1 (0x11D)</span></h2>
+<label for="msg">訊息（UTF-8 位元組編碼；k + n<sub>sym</sub> ≤ 255）</label>
+<input type="text" id="msg" value="HELLO RS!" maxlength="120">
+<div class="row">
+<div><label for="nsym">校驗位元組 n<sub>sym</sub>：<b id="nsymVal" class="acc">10</b>（可修 <span id="capVal">5</span> 個錯誤或 10 個抹除）</label>
+<input type="range" id="nsym" min="2" max="32" step="1" value="10"></div>
+<div><label>預設訊息</label><div class="row">
+<button class="alt preset" data-m="HELLO RS!">HELLO RS!</button>
+<button class="alt preset" data-m="糾錯碼真有趣">中文訊息</button>
+<button class="alt preset" data-m="Voyager 1977">Voyager</button>
+</div></div>
+</div>
+<p class="legend">生成多項式 g(x) = ∏<sub>j=0..n<sub>sym</sub>−1</sub>(x − α<sup>j</sup>)，α = 2 為本原元。碼字 = 訊息 ‖ 餘式，滿足 c(α<sup>j</sup>) = 0。</p>
+<p class="mono" id="genPoly"></p>
+<div class="kv">
+<div><div class="k">訊息長度 k</div><div class="v" id="kvK">–</div></div>
+<div><div class="k">碼字長度 n</div><div class="v" id="kvN">–</div></div>
+<div><div class="k">碼率 k/n</div><div class="v" id="kvRate">–</div></div>
+<div><div class="k">最小距離 d = n<sub>sym</sub>+1</div><div class="v" id="kvD">–</div></div>
+</div>
+</section>
+
+<section class="card">
+<h2>2 · 損壞通道 <span class="tag">點按位元組施加損壞</span></h2>
+<div class="row" role="group" aria-label="損壞工具">
+<button id="toolErr" class="on">工具：錯誤（未知位置）</button>
+<button id="toolEra" class="alt">工具：抹除（已知位置）</button>
+<button id="toolFix" class="alt">工具：還原</button>
+</div>
+<div class="grid" id="bytes"></div>
+<p class="legend"><b class="acc">黃框</b>=校驗位元組　<b class="bad">紅</b>=錯誤（值被 XOR 隨機非零量）　<b style="color:#c792ff">紫</b>=抹除（值歸零且位置告知解碼器）　<b class="good">綠</b>=解碼後修復</p>
+<div class="row">
+<button class="alt" id="randErr">隨機加 1 個錯誤</button>
+<button class="alt" id="randEra">隨機加 1 個抹除</button>
+<button class="alt" id="maxErr">加滿可修錯誤數</button>
+<button class="alt" id="clearDmg">清除所有損壞</button>
+</div>
+<label>糾錯預算 2e + s ≤ n<sub>sym</sub>（e = <span id="eCount">0</span>，s = <span id="sCount">0</span>）</label>
+<div class="meter"><div class="e" id="meterE"></div><div class="s" id="meterS"></div><div class="free" id="meterFree"></div></div>
+<p id="budgetNote" class="mut"></p>
+<button id="decodeBtn" style="width:100%;font-size:1.05rem">▶ 解碼（症候群 → BM → Chien → Forney）</button>
+</section>
+
+<section class="card" id="resultCard">
+<h2>3 · 解碼過程</h2>
+<div id="result"><p class="mut">尚未解碼。先損壞幾個位元組，再按解碼。</p></div>
+<label>Berlekamp–Massey 每步的定位多項式次數 L（教學示意圖）</label>
+<canvas id="bmCanvas" width="900" height="150"></canvas>
+</section>
+
+<section class="card">
+<h2>4 · GF(256) 計算機</h2>
+<div class="row">
+<div><label for="gfA">a（0–255）</label><input type="number" id="gfA" min="0" max="255" value="87"></div>
+<div><label for="gfB">b（0–255）</label><input type="number" id="gfB" min="0" max="255" value="131"></div>
+</div>
+<p class="mono" id="gfOut"></p>
+<details><summary>為什麼錯誤要花兩倍預算？</summary>
+<p class="mut">錯誤的位置與量值都是未知數，各需一個方程式（一個症候群）；抹除位置已知，只需解量值。所以 e 個錯誤 + s 個抹除需要 2e + s ≤ n<sub>sym</sub>。Berlekamp–Massey 從症候群序列找出最短線性遞迴（即錯誤定位多項式 Λ），Forney 症候群先把抹除的影響消掉，BM 只需處理錯誤；最後 Forney 公式用 Ω/Λ′ 一次算出每個位置的修正量。超出預算時解碼器可能宣告失敗，也可能誤糾（miscorrection）——本頁會驗證修正後症候群是否為零並如實標示。</p>
+</details>
+</section>
+
+<footer>
+<p><strong>免責聲明：</strong>本網站為非營利教育用途之教學模型，所有運算皆在你的瀏覽器本機執行，不蒐集任何資料。實作採 fcr=0（生成根 α⁰…α<sup>n<sub>sym</sub>−1</sup>）慣例；與 QR Code 等標準的差異僅在起始根與位元組順序，數學原理相同。圖表為教學示意。內容如有錯誤歡迎指正，作者不對使用本頁造成的任何損失負責。</p>
+</footer>
+</div>
+
+<script>
+'use strict';
+/* ============ GF(256), primitive poly 0x11D, generator alpha=2 ============ */
+var GF_EXP=new Array(512),GF_LOG=new Array(256);
+(function(){var x=1;for(var i=0;i<255;i++){GF_EXP[i]=x;GF_LOG[x]=i;x<<=1;if(x&0x100)x^=0x11d;}for(var j=255;j<512;j++)GF_EXP[j]=GF_EXP[j-255];GF_LOG[0]=-1;})();
+function gfMul(a,b){return (a&&b)?GF_EXP[GF_LOG[a]+GF_LOG[b]]:0;}
+function gfDiv(a,b){if(b===0)throw new Error('GF division by zero');return a===0?0:GF_EXP[(GF_LOG[a]-GF_LOG[b]+255)%255];}
+function gfPow(a,p){if(a===0)return p===0?1:0;return GF_EXP[((GF_LOG[a]*p)%255+255)%255];}
+function gfInv(a){if(a===0)throw new Error('GF inverse of zero');return GF_EXP[255-GF_LOG[a]];}
+function gfLog(a){return a===0?-1:GF_LOG[a];}
+function gfExp(i){return GF_EXP[((i%255)+255)%255];}
+
+/* ============ Polynomials, coefficients ascending (index = power) ============ */
+function polyTrim(p){var r=p.slice();while(r.length>1&&r[r.length-1]===0)r.pop();return r;}
+function polyDeg(p){var d=p.length-1;while(d>0&&p[d]===0)d--;return (d===0&&p[0]===0)?-1:d;}
+function polyAdd(p,q){var n=Math.max(p.length,q.length),r=new Array(n).fill(0);for(var i=0;i<n;i++)r[i]=(p[i]||0)^(q[i]||0);return polyTrim(r);}
+function polyScale(p,s){return p.map(function(c){return gfMul(c,s);});}
+function polyMul(p,q){if(polyDeg(p)<0||polyDeg(q)<0)return[0];var r=new Array(p.length+q.length-1).fill(0);for(var i=0;i<p.length;i++)if(p[i])for(var j=0;j<q.length;j++)if(q[j])r[i+j]^=gfMul(p[i],q[j]);return polyTrim(r);}
+function polyEval(p,x){var y=0;for(var i=p.length-1;i>=0;i--)y=gfMul(y,x)^(p[i]||0);return y;}
+function polyDivMod(a,b){var db=polyDeg(b);if(db<0)throw new Error('poly div by zero');var r=a.slice();while(r.length<a.length)r.push(0);var da=polyDeg(a);var q=new Array(Math.max(1,da-db+1)).fill(0);for(var i=da;i>=db;i--){var coef=gfDiv(r[i]||0,b[db]);q[i-db]=coef;for(var j=0;j<=db;j++)r[i-db+j]=(r[i-db+j]||0)^gfMul(coef,b[j]);}return{q:polyTrim(q),r:polyTrim(r.slice(0,Math.max(db,1)))};}
+function polyDerivative(p){var r=[];for(var i=1;i<p.length;i++)r.push(i%2===1?p[i]:0);return polyTrim(r.length?r:[0]);}
+
+/* ============ Reed-Solomon (fcr = 0) ============ */
+function generatorPoly(nsym){var g=[1];for(var j=0;j<nsym;j++)g=polyMul(g,[gfPow(2,j),1]);return g;} /* prod (x + alpha^j) */
+function encode(msg,nsym){
+  var g=generatorPoly(nsym);
+  var shifted=new Array(nsym+msg.length).fill(0);
+  for(var i=0;i<msg.length;i++)shifted[nsym+(msg.length-1-i)]=msg[i]&0xff;
+  var rem=polyDivMod(shifted,g).r;
+  var parity=[];for(var j=nsym-1;j>=0;j--)parity.push(rem[j]||0);
+  return msg.map(function(b){return b&0xff;}).concat(parity);
+}
+function syndromes(codeword,nsym){
+  var s=[];for(var j=0;j<nsym;j++){var x=gfPow(2,j),y=0;for(var i=0;i<codeword.length;i++)y=gfMul(y,x)^(codeword[i]&0xff);s.push(y);}
+  return s;
+}
+/* Berlekamp-Massey on syndrome sequence S_0.. : finds Lambda with
+   S_N + sum_{i=1..L} Lambda_i S_{N-i} = 0. Returns {lambda, steps}. */
+function berlekampMassey(seq){
+  var C=[1],B=[1],L=0,m=1,b=1,steps=[];
+  for(var N=0;N<seq.length;N++){
+    var d=seq[N];
+    for(var i=1;i<=L;i++)d^=gfMul(C[i]||0,seq[N-i]);
+    steps.push({N:N,discrepancy:d,L:L,lambda:C.slice()});
+    if(d===0){m++;}
+    else if(2*L<=N){
+      var T=C.slice();
+      var shifted=new Array(m).fill(0).concat(polyScale(B,gfDiv(d,b)));
+      C=polyAdd(C,shifted);L=N+1-L;B=T;b=d;m=1;
+    }else{
+      var sh2=new Array(m).fill(0).concat(polyScale(B,gfDiv(d,b)));
+      C=polyAdd(C,sh2);m++;
+    }
+  }
+  return{lambda:polyTrim(C),L:L,steps:steps};
+}
+function locatorX(n,pos){return gfPow(2,n-1-pos);} /* position from left -> X = alpha^(n-1-pos) */
+function decode(received,nsym,erasurePos){
+  erasurePos=(erasurePos||[]).slice();
+  var n=received.length,s=erasurePos.length;
+  var synd=syndromes(received,nsym);
+  var out={success:false,syndromes:synd,erasurePos:erasurePos,corrected:received.slice(),
+           errataPos:[],magnitudes:[],lambda:[1],omega:[0],gamma:[1],forneySyndromes:[],bmSteps:[],reason:''};
+  if(s>nsym){out.reason='抹除數 s='+s+' 超過 n_sym='+nsym+'，資訊不足，宣告失敗。';return out;}
+  /* Erasure locator Gamma(x)=prod(1+X_k x) */
+  var gamma=[1];erasurePos.forEach(function(p){gamma=polyMul(gamma,[1,locatorX(n,p)]);});
+  out.gamma=gamma;
+  /* Forney syndromes: coeffs s.. of S(x)*Gamma(x) mod x^nsym depend only on errors */
+  var fsyndFull=polyMul(synd,gamma).slice(0,nsym);
+  while(fsyndFull.length<nsym)fsyndFull.push(0);
+  var fsynd=fsyndFull.slice(s);
+  out.forneySyndromes=fsynd;
+  var bm=berlekampMassey(fsynd);
+  out.bmSteps=bm.steps;
+  var lambdaErr=bm.lambda;
+  var lambda=polyMul(gamma,lambdaErr);
+  out.lambda=lambda;out.lambdaErr=lambdaErr;
+  var L=polyDeg(lambda);if(L<0)L=0;
+  var errCount=L-s;
+  if(errCount<0||2*errCount+s>nsym){out.reason='定位多項式次數 '+L+' 超出糾錯預算（2e+s≤'+nsym+'），宣告失敗。';return out;}
+  /* Chien search */
+  var pos=[];
+  for(var i=0;i<n;i++){var xinv=gfInv(locatorX(n,i));if(polyEval(lambda,xinv)===0)pos.push(i);}
+  if(pos.length!==L){out.reason='Chien 搜尋找到 '+pos.length+' 個根，但 Λ 次數為 '+L+'，宣告失敗（損壞超出糾錯能力）。';return out;}
+  /* Omega(x) = S(x) Lambda(x) mod x^nsym, deg < L */
+  var omega=polyMul(synd,lambda).slice(0,Math.max(L,1));
+  out.omega=polyTrim(omega.length?omega:[0]);
+  var lambdaPrime=polyDerivative(lambda);
+  var corrected=received.slice(),mags=[];
+  for(var k=0;k<pos.length;k++){
+    var X=locatorX(n,pos[k]),Xinv=gfInv(X);
+    var denom=polyEval(lambdaPrime,Xinv);
+    if(denom===0){out.reason='Forney 公式分母 Λ′(X⁻¹)=0，宣告失敗。';return out;}
+    var mag=gfMul(X,gfDiv(polyEval(out.omega,Xinv),denom)); /* fcr=0: e = X * Omega(X^-1)/Lambda'(X^-1) */
+    mags.push(mag);corrected[pos[k]]^=mag;
+  }
+  out.errataPos=pos;out.magnitudes=mags;out.corrected=corrected;
+  var check=syndromes(corrected,nsym);
+  out.checkSyndromes=check;
+  if(check.every(function(v){return v===0;})){out.success=true;out.reason='修正後症候群全為零，解碼成功。';}
+  else{out.reason='修正後症候群非零，損壞超出糾錯能力（可能誤糾），宣告失敗。';}
+  return out;
+}
+
+/* ============ UTF-8 (self-contained) ============ */
+function textToBytes(str){var out=[];for(var i=0;i<str.length;i++){var c=str.codePointAt(i);if(c>0xffff)i++;
+  if(c<0x80)out.push(c);else if(c<0x800){out.push(0xc0|(c>>6),0x80|(c&63));}
+  else if(c<0x10000){out.push(0xe0|(c>>12),0x80|((c>>6)&63),0x80|(c&63));}
+  else{out.push(0xf0|(c>>18),0x80|((c>>12)&63),0x80|((c>>6)&63),0x80|(c&63));}}return out;}
+function bytesToText(bytes){var out='',i=0;while(i<bytes.length){var b=bytes[i],c,len;
+  if(b<0x80){c=b;len=1;}else if((b&0xe0)===0xc0){c=b&0x1f;len=2;}else if((b&0xf0)===0xe0){c=b&0x0f;len=3;}else if((b&0xf8)===0xf0){c=b&7;len=4;}else{c=0xfffd;len=1;}
+  if(len>1){var ok=true;for(var j=1;j<len;j++){if(i+j>=bytes.length||(bytes[i+j]&0xc0)!==0x80){ok=false;break;}c=(c<<6)|(bytes[i+j]&63);}if(!ok)c=0xfffd;}
+  out+=String.fromCodePoint(c);i+=len;}return out;}
+
+/* ============ UI ============ */
+var state={msgBytes:[],codeword:[],received:[],errors:{},erasures:{},nsym:10,tool:'err',lastDecode:null,fixed:{}};
+function $(id){return document.getElementById(id);}
+function hex(b){return ('0'+b.toString(16)).slice(-2).toUpperCase();}
+function polyStr(p){if(polyDeg(p)<0)return '0';var parts=[];for(var i=p.length-1;i>=0;i--){if(!p[i])continue;
+  var coef=p[i]===1&&i>0?'':String(p[i]);var term=i===0?String(p[i]):(coef+'x'+(i>1?sup(i):''));parts.push(term);}
+  return parts.join(' + ')||'0';}
+function sup(n){var m={'0':'⁰','1':'¹','2':'²','3':'³','4':'⁴','5':'⁵','6':'⁶','7':'⁷','8':'⁸','9':'⁹'};return String(n).split('').map(function(c){return m[c];}).join('');}
+function reencode(){
+  var text=$('msg').value||' ';
+  state.nsym=parseInt($('nsym').value,10);
+  var bytes=textToBytes(text);
+  if(bytes.length+state.nsym>255)bytes=bytes.slice(0,255-state.nsym);
+  if(bytes.length===0)bytes=[32];
+  state.msgBytes=bytes;
+  state.codeword=encode(bytes,state.nsym);
+  state.received=state.codeword.slice();state.errors={};state.erasures={};state.fixed={};state.lastDecode=null;
+  $('nsymVal').textContent=state.nsym;$('capVal').textContent=Math.floor(state.nsym/2);
+  $('genPoly').textContent='g(x) = '+polyStr(generatorPoly(state.nsym));
+  $('kvK').textContent=bytes.length;$('kvN').textContent=state.codeword.length;
+  $('kvRate').textContent=(bytes.length/state.codeword.length).toFixed(3);
+  $('kvD').textContent=state.nsym+1;
+  $('result').innerHTML='<p class="mut">已編碼。損壞幾個位元組後按解碼。</p>';
+  renderBytes();drawBM([]);
+}
+function renderBytes(){
+  var host=$('bytes');host.innerHTML='';
+  state.received.forEach(function(b,i){
+    var d=document.createElement('div');d.className='byte'+(i>=state.msgBytes.length?' parity':'');
+    if(state.errors[i])d.className+=' err';if(state.erasures[i])d.className+=' era';if(state.fixed[i])d.className+=' fixed';
+    d.innerHTML='<div class="hx">'+hex(b)+'</div><div class="ix">#'+i+(i>=state.msgBytes.length?' 校驗':'')+'</div>';
+    d.title='位置 '+i+'，原值 '+hex(state.codeword[i]);
+    d.addEventListener('click',function(){damage(i);});
+    host.appendChild(d);
+  });
+  var e=Object.keys(state.errors).length,s=Object.keys(state.erasures).length;
+  $('eCount').textContent=e;$('sCount').textContent=s;
+  var used=2*e+s;
+  $('meterE').style.width=(100*2*e/state.nsym)+'%';
+  $('meterS').style.width=(100*s/state.nsym)+'%';
+  $('meterFree').style.width=Math.max(0,100*(state.nsym-used)/state.nsym)+'%';
+  $('budgetNote').innerHTML=used<=state.nsym
+    ?'2×'+e+' + '+s+' = '+used+' ≤ '+state.nsym+'：<span class="good">在糾錯能力內，保證可修復。</span>'
+    :'2×'+e+' + '+s+' = '+used+' &gt; '+state.nsym+'：<span class="bad">超出糾錯能力，解碼可能失敗或誤糾。</span>';
+}
+function damage(i){
+  delete state.fixed[i];
+  if(state.tool==='err'){if(state.errors[i])return;delete state.erasures[i];
+    var delta=1+Math.floor(Math.random()*255);state.received[i]=state.codeword[i]^delta;state.errors[i]=delta;}
+  else if(state.tool==='era'){if(state.erasures[i])return;delete state.errors[i];
+    state.received[i]=0;state.erasures[i]=true;}
+  else{delete state.errors[i];delete state.erasures[i];state.received[i]=state.codeword[i];}
+  renderBytes();
+}
+function setTool(t){state.tool=t;
+  $('toolErr').className=t==='err'?'on':'alt';$('toolEra').className=t==='era'?'on':'alt';$('toolFix').className=t==='fix'?'on':'alt';}
+function randomCleanPos(){var clean=[];for(var i=0;i<state.received.length;i++)if(!state.errors[i]&&!state.erasures[i])clean.push(i);
+  return clean.length?clean[Math.floor(Math.random()*clean.length)]:-1;}
+function doDecode(){
+  var eraPos=Object.keys(state.erasures).map(Number).sort(function(a,b){return a-b;});
+  var res=decode(state.received,state.nsym,eraPos);
+  state.lastDecode=res;state.fixed={};
+  if(res.success)res.errataPos.forEach(function(p){if(state.received[p]!==res.corrected[p])state.fixed[p]=true;});
+  var k=state.msgBytes.length;
+  var recovered=res.corrected.slice(0,k);
+  var html='';
+  html+='<p class="big '+(res.success?'good':'bad')+'">'+(res.success?'✓ 解碼成功':'✗ 解碼失敗')+'</p>';
+  html+='<p class="mut">'+res.reason+'</p>';
+  html+='<p>還原訊息：<span class="mono acc">'+escapeHtml(bytesToText(recovered))+'</span></p>';
+  html+='<p>症候群 S<sub>j</sub>=r(α<sup>j</sup>)：<span class="mono">['+res.syndromes.map(hex).join(' ')+']</span></p>';
+  if(eraPos.length)html+='<p>抹除定位 Γ(x) = <span class="mono">'+polyStr(res.gamma)+'</span>；Forney 症候群（消去抹除後）：<span class="mono">['+res.forneySyndromes.map(hex).join(' ')+']</span></p>';
+  html+='<p>錯誤定位 Λ(x) = <span class="mono">'+polyStr(res.lambda)+'</span>；錯誤評估 Ω(x) = <span class="mono">'+polyStr(res.omega)+'</span></p>';
+  if(res.bmSteps.length){
+    html+='<div class="scroll"><table><tr><th>BM 步 N</th><th>差異 discrepancy d</th><th>L（更新前）</th><th>Λ(x)（更新前）</th></tr>';
+    res.bmSteps.forEach(function(st){html+='<tr><td>'+st.N+'</td><td>'+hex(st.discrepancy)+'</td><td>'+st.L+'</td><td>'+polyStr(st.lambda)+'</td></tr>';});
+    html+='</table></div>';
+  }
+  if(res.errataPos.length){
+    html+='<div class="scroll"><table><tr><th>Chien 定位位置</th><th>類型</th><th>Forney 修正量 e</th><th>接收值 → 修正值</th></tr>';
+    res.errataPos.forEach(function(p,i){html+='<tr><td>#'+p+'</td><td>'+(state.erasures[p]?'抹除':'錯誤')+'</td><td>'+hex(res.magnitudes[i])+'</td><td>'+hex(state.received[p])+' → '+hex(res.corrected[p])+'</td></tr>';});
+    html+='</table></div>';
+  }else if(res.success){html+='<p class="mut">症候群全為零：接收碼字本身合法，無需修正。</p>';}
+  $('result').innerHTML=html;
+  if(res.success){state.received=res.corrected.slice();}
+  renderBytes();drawBM(res.bmSteps);
+}
+function escapeHtml(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function drawBM(steps){
+  var cv=$('bmCanvas');if(!cv||!cv.getContext)return;
+  var ctx=null;try{ctx=cv.getContext('2d');}catch(e){ctx=null;}
+  if(!ctx)return;
+  var W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);
+  ctx.fillStyle='#9aa7c7';ctx.font='13px system-ui';
+  if(!steps.length){ctx.fillText('解碼後顯示 BM 的 L 演化（教學示意）',14,26);return;}
+  var maxL=Math.max.apply(null,steps.map(function(s){return s.L;}).concat([1]));
+  var bw=W/Math.max(steps.length,1);
+  steps.forEach(function(st,i){
+    var h=(H-40)*(st.L/maxL);
+    ctx.fillStyle=st.discrepancy?'#ffb454':'#2c3a6e';
+    ctx.fillRect(i*bw+3,H-24-h,Math.max(4,bw-6),h);
+    ctx.fillStyle='#9aa7c7';ctx.fillText(String(st.N),i*bw+5,H-8);
+  });
+  ctx.fillStyle='#e8ecf8';ctx.fillText('橘色 = discrepancy ≠ 0 的步；柱高 = L',14,20);
+}
+function gfCalc(){
+  var a=Math.max(0,Math.min(255,parseInt($('gfA').value,10)||0));
+  var b=Math.max(0,Math.min(255,parseInt($('gfB').value,10)||0));
+  var parts=['a⊕b = '+hex(a^b),'a·b = '+hex(gfMul(a,b))];
+  parts.push(b?('a/b = '+hex(gfDiv(a,b))):'a/b = 未定義（除以零）');
+  parts.push(a?('a⁻¹ = '+hex(gfInv(a))+'，log₂a = '+gfLog(a)):'a⁻¹ 未定義');
+  parts.push(b?('log₂b = '+gfLog(b)):'');
+  parts.push('α^a = '+hex(gfExp(a)));
+  $('gfOut').textContent=parts.filter(Boolean).join('　·　');
+}
+document.addEventListener('DOMContentLoaded',function(){
+  $('msg').addEventListener('input',reencode);
+  $('nsym').addEventListener('input',reencode);
+  document.querySelectorAll('.preset').forEach(function(btn){btn.addEventListener('click',function(){$('msg').value=btn.getAttribute('data-m');reencode();});});
+  $('toolErr').addEventListener('click',function(){setTool('err');});
+  $('toolEra').addEventListener('click',function(){setTool('era');});
+  $('toolFix').addEventListener('click',function(){setTool('fix');});
+  $('randErr').addEventListener('click',function(){var p=randomCleanPos();if(p>=0){setTool('err');damage(p);}});
+  $('randEra').addEventListener('click',function(){var p=randomCleanPos();if(p>=0){setTool('era');damage(p);}});
+  $('maxErr').addEventListener('click',function(){setTool('err');var t=Math.floor(state.nsym/2);
+    for(var i=0;i<t;i++){var p=randomCleanPos();if(p<0)break;damage(p);}});
+  $('clearDmg').addEventListener('click',reencode);
+  $('decodeBtn').addEventListener('click',doDecode);
+  $('gfA').addEventListener('input',gfCalc);$('gfB').addEventListener('input',gfCalc);
+  reencode();gfCalc();
+});
+window.__app={gfMul:gfMul,gfDiv:gfDiv,gfPow:gfPow,gfInv:gfInv,gfLog:gfLog,gfExp:gfExp,
+  polyAdd:polyAdd,polyMul:polyMul,polyEval:polyEval,polyDivMod:polyDivMod,polyDerivative:polyDerivative,
+  generatorPoly:generatorPoly,encode:encode,syndromes:syndromes,berlekampMassey:berlekampMassey,
+  decode:decode,textToBytes:textToBytes,bytesToText:bytesToText,state:state,doDecode:doDecode,reencode:reencode};
+</script>
+</body>
+</html>
